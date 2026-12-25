@@ -348,16 +348,20 @@ function renderEditor() {
   $('#close').onclick = showHome;
   $('#export').onclick = exportSheet;
   cv.onclick = () => togglePlay();
-  sizeCanvas();
   renderBottom();
   renderStatus();
+  sizeCanvas();
+  // כל שינוי במקום הפנוי (סרגל כלים, לוח סגנון, סיבוב הטלפון) מחשב מחדש, כדי שהתמונה לא תימתח
+  stageWatch && stageWatch.disconnect();
+  if (window.ResizeObserver) { stageWatch = new ResizeObserver(() => { if (S.view === 'editor') sizeCanvas(); }); stageWatch.observe($('#stage')); }
   dirty = true;
   if (!raf) loop();
 }
 
+let stageWatch = null;
 function sizeCanvas() {
-  if (!cv) return;
   const stage = $('#stage');
+  if (!cv || !stage) return;
   const { w, h } = outSize(S.p, 1000);
   const aw = stage.clientWidth - 28, ah = stage.clientHeight - 8;
   const s = Math.min(aw / w, ah / h);
@@ -528,7 +532,7 @@ async function saveNow() { clearTimeout(saveTimer); if (S.p) await DB.put('proje
 /* ---------- כלים ---------- */
 function toolClick(t) {
   video.pause();
-  if (t === 'style') { S.panel = 'style'; renderBottom(); requestAnimationFrame(sizeCanvas); }
+  if (t === 'style') { S.panel = 'style'; renderBottom(); sizeCanvas(); }
   if (t === 'text') textSheet();
   if (t === 'add') addCaption();
   if (t === 'trim') trimSheet();
@@ -670,7 +674,7 @@ function renderStylePanel(b) {
     <div class="sp-head"><button class="pill" id="spDone">סיום</button><h3>סגנון</h3></div>
     <div class="tabs" id="tabs">${TABS.map(([k, v]) => `<button class="tab ${k === S.tab ? 'on' : ''}" data-k="${k}">${v}</button>`).join('')}</div>
     <div class="sp-body" id="spBody"></div></div>`;
-  $('#spDone').onclick = () => { S.panel = null; renderBottom(); requestAnimationFrame(sizeCanvas); };
+  $('#spDone').onclick = () => { S.panel = null; renderBottom(); sizeCanvas(); };
   $('#tabs').onclick = (e) => { const t = e.target.closest('.tab'); if (!t) return; S.tab = t.dataset.k; $$('#tabs .tab').forEach(x => x.classList.toggle('on', x === t)); renderTab(); };
   renderTab();
 }
