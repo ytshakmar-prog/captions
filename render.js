@@ -114,11 +114,20 @@ function drawCaption(ctx, W, H, cap, st, t, opts = {}) {
   if (!words.length) { ctx.restore(); return; }
 
   // שבירת שורות מימין לשמאל
-  const space = ctx.measureText(' ').width;
+  // הרווח של הגופן לבדו לא מספיק: קו המתאר, ההגדלה והרקע של המילה המודגשת נכנסים לתוכו.
+  // לכן מוסיפים את מה שהם תופסים, כך שתמיד נשאר רווח ברור בין מילים
+  const grow = st.hlMode !== 'none' && st.hlScale > 1 ? fs * 0.08 : 0; // כמה המילה המודגשת יכולה לגדול לכל צד
+  // בגופני קישוט הציור עצמו חורג מרוחב האות, אז מוסיפים גם את החריגה
+  let over = 0;
+  for (const w of words) {
+    const m = ctx.measureText(w.text);
+    w.w = m.width;
+    over = Math.max(over, Math.max(0, m.actualBoundingBoxRight || 0) + Math.max(0, (m.actualBoundingBoxLeft || 0) - m.width));
+  }
+  const space = over + Math.max(ctx.measureText(' ').width, fs * 0.25) + Math.max(0, st.stroke) * fs + grow + (st.hlMode === 'box' ? fs * 0.1 : 0);
   const maxW = W * 0.86;
   const lines = [[]]; let lw = 0;
   for (const w of words) {
-    w.w = ctx.measureText(w.text).width;
     const cur = lines[lines.length - 1];
     if (cur.length && lw + space + w.w > maxW) { lines.push([w]); lw = w.w; }
     else { cur.push(w); lw += (cur.length > 1 ? space : 0) + w.w; }
@@ -183,7 +192,7 @@ function drawCaption(ctx, W, H, cap, st, t, opts = {}) {
       const cx = x - w.w / 2, y = cy + dy;
       ctx.save();
       let sc = 1, wy = 0;
-      if (isActive && st.hlMode !== 'none') sc = st.hlScale;
+      if (isActive && st.hlMode !== 'none') sc = Math.min(st.hlScale, 1 + 2 * grow / w.w);
       if (isActive && anim === 'bounce') { const p = clamp((t - w.s) / 0.25, 0, 1); wy = -Math.sin(p * Math.PI) * fs * 0.18; }
       if (isActive && anim === 'pop') { const p = clamp((t - w.s) / 0.15, 0, 1); sc *= 0.9 + 0.1 * easeOutBack(p); }
       ctx.translate(cx, y + wy); ctx.scale(sc, sc); ctx.translate(-cx, -(y + wy));
