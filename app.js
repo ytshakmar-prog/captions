@@ -28,6 +28,7 @@ const IC = {
   nikud: I('<path d="M6 6h11v8"/><path d="M5 18h1M9 18h1M14 18h1"/><circle cx="18" cy="18" r=".6"/>'),
   spell: I('<path d="m4 17 4-10 4 10M5.5 13.5h5"/><path d="m14 15 2.5 2.5L21 12"/>'),
   book: I('<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>'),
+  join: I('<path d="M12 3v6M9 6.5l3 3 3-3M12 21v-6M9 17.5l3-3 3 3M4 12h16"/>'),
   edit: I('<path d="M4 20h4L19 9l-4-4L4 16z"/>'),
 };
 
@@ -584,6 +585,14 @@ function setCapText(i, text, noOffer) {
   if (S.p.nikud) setTimeout(() => ensureNikud(S.p), 50);
   if (!noOffer) setTimeout(() => offerRule(before, parts), 60);
 }
+// מחבר את הכתובית i עם זו שאחריה. התזמון של כל מילה נשמר
+function joinCaps(i) {
+  const caps = S.p.captions, a = caps[i], b = caps[i + 1];
+  if (!a || !b) return;
+  const m = { ...a, s: Math.min(a.s, b.s), e: Math.max(a.e, b.e), emoji: a.emoji || b.emoji || '', words: [...a.words, ...b.words] };
+  if (!m.fmt && b.fmt) m.fmt = b.fmt;
+  caps.splice(i, 2, m);
+}
 function deleteCap(i) {
   const c = S.p.captions[i];
   commit(() => S.p.captions.splice(i, 1));
@@ -602,36 +611,62 @@ function openCapEditor(i) {
     ${S.p.nikud ? `<div class="label" style="margin-top:0">הניקוד (אפשר לתקן)</div><input class="field" id="cn" value="${esc(c.words.map(w => w.n || w.t).join(' '))}" style="font-size:21px;font-weight:600;margin-bottom:14px;line-height:1.6">` : ''}
     <div class="label" style="margin-top:0">אימוג׳י מעל הכתובית</div>
     <div class="emoji-grid" id="eg" style="margin-bottom:16px">${EMOJIS.map(e => `<button class="${e === emoji ? 'on' : ''}" data-e="${e}">${e || '<span style="font-size:14px;color:var(--muted)">בלי</span>'}</button>`).join('')}</div>
+    ${S.p.captions.length > 1 ? `<div class="label" style="margin-top:0">חיבור לכתובית אחת</div>
+    <div class="join-two">
+      ${i > 0 ? `<button class="btn btn-ghost" data-join="${i - 1}"><b>חבר לקודמת</b><small>${esc(capText(S.p.captions[i - 1]))}</small></button>` : ''}
+      ${i < S.p.captions.length - 1 ? `<button class="btn btn-ghost" data-join="${i}"><b>חבר לבאה</b><small>${esc(capText(S.p.captions[i + 1]))}</small></button>` : ''}
+    </div>` : ''}
     <div class="row" style="gap:10px">
       <button class="btn btn-ghost" id="del" style="color:var(--danger)">${IC.trash} מחק</button>
       <button class="btn btn-primary" id="ok" style="flex:1">שמור</button>
     </div>`);
   $('#eg', sh).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; emoji = b.dataset.e; $$('#eg button', sh).forEach(x => x.classList.toggle('on', x === b)); };
-  $('#ok', sh).onclick = () => {
+  const save = (noOffer, after) => {
     const v = $('#ct', sh).value, nEl = $('#cn', sh), nv = nEl ? nEl.value : null;
     const oldN = c.words.map(w => w.n || w.t).join(' ');
     closeSheet();
     commit(() => {
-      setCapText(i, v); c.emoji = emoji;
+      setCapText(i, v, noOffer); c.emoji = emoji;
       if (nv !== null && nv.trim() !== oldN) { const np = nv.trim().split(/\s+/); if (np.length === c.words.length) np.forEach((x, k) => c.words[k].n = x); }
+      after && after();
     });
   };
+  $('#ok', sh).onclick = () => save();
+  // קודם נשמר מה שהוקלד, ואז מחברים. החלון נפתח שוב על הכתובית המאוחדת, כדי שאפשר יהיה לחבר עוד
+  $$('[data-join]', sh).forEach(b => b.onclick = () => {
+    const at = +b.dataset.join;
+    save(true, () => joinCaps(at));
+    video.currentTime = S.p.captions[at].s + 0.01;
+    openCapEditor(at);
+    toast('הכתוביות חוברו', 'ביטול', () => { closeSheet(); undo(); }, 6000);
+  });
   $('#del', sh).onclick = () => { closeSheet(); deleteCap(i); };
 }
 
-function textSheet() {
+function textSheet(scroll = 0) {
   const caps = S.p.captions;
   const sh = openSheet(`<div class="row"><h3>עריכת טקסט</h3><button class="pill" id="done">סיום</button></div>
-    <p class="hint">מתקנים מילה ישר בשורה. לחיצה על הזמן קופצת לרגע הזה.</p>
+    <p class="hint">מתקנים מילה ישר בשורה. לחיצה על הזמן קופצת לרגע הזה. "חבר" הופך שתי שורות לכתובית אחת.</p>
     ${caps.length ? `<div class="cap-list">${caps.map((c, i) => `
       <div class="cap-row" data-i="${i}">
         <button class="tm ltr" data-seek="${i}">${fmt(c.s)}</button>
         <input value="${esc(c.words.map(w => w.t).join(' '))}" data-i="${i}">
         <button class="em" data-em="${i}" aria-label="אימוג׳י">${c.emoji || '<span style="color:var(--muted);font-size:13px">+😊</span>'}</button>
         <button class="del" data-del="${i}" aria-label="מחק">${IC.trash}</button>
-      </div>`).join('')}</div>` : `<div class="empty" style="padding:24px 0"><h2>אין עדיין כתוביות</h2><p>לחץ "תמלול מחדש" בסרגל הכלים, או הוסף כתובית ידנית.</p></div>`}`);
+      </div>${i < caps.length - 1 ? `<button class="join" data-join="${i}" aria-label="חבר את השורה הזו לשורה הבאה">${IC.join} חבר</button>` : ''}`).join('')}</div>` : `<div class="empty" style="padding:24px 0"><h2>אין עדיין כתוביות</h2><p>לחץ "תמלול מחדש" בסרגל הכלים, או הוסף כתובית ידנית.</p></div>`}`);
   sh.style.maxHeight = '70dvh';
+  sh.scrollTop = scroll;
   $('#done', sh).onclick = closeSheet;
+  $$('[data-join]', sh).forEach(b => b.onclick = () => {
+    const y = sh.scrollTop;
+    commit(() => joinCaps(+b.dataset.join));
+    textSheet(y);
+    toast('הכתוביות חוברו', 'ביטול', () => {
+      const list = $('.cap-list'), top = list ? list.closest('.sheet').scrollTop : 0;
+      undo();
+      if (list) textSheet(top);
+    }, 6000);
+  });
   $$('input[data-i]', sh).forEach(inp => inp.onchange = () => commit(() => setCapText(+inp.dataset.i, inp.value), { keepBottom: false }));
   $$('[data-seek]', sh).forEach(b => b.onclick = () => { video.currentTime = caps[+b.dataset.seek].s + 0.01; dirty = true; });
   $$('[data-del]', sh).forEach(b => b.onclick = () => { closeSheet(); deleteCap(+b.dataset.del); textSheet(); });

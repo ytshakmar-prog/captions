@@ -167,6 +167,11 @@ svg { display: block; }
 .cap-row .em { font-size: 20px; min-width: 40px; min-height: 44px; border-radius: 10px; }
 .cap-row .del { color: var(--muted); width: 40px; min-height: 44px; display: grid; place-items: center; }
 .cap-row .del svg { width: 20px; height: 20px; }
+.cap-list .join { align-self: center; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 22px; margin: -6px 0; font-size: 14px; font-weight: 600; color: #9cc0ff; }
+.cap-list .join svg { width: 18px; height: 18px; }
+.join-two { display: flex; gap: 10px; margin-bottom: 16px; }
+.join-two .btn { flex: 1; min-width: 0; flex-direction: column; gap: 2px; height: auto; padding: 10px 12px; }
+.join-two small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; font-weight: 400; }
 
 /* ---------- ייצוא ---------- */
 .result video { width: 100%; max-height: 46dvh; border-radius: 14px; background: #000; margin-bottom: 14px; }
@@ -185,6 +190,8 @@ a { color: #8fb7ff; }
 
 .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%) translateY(20px); background: #f3f5f9; color: #0b0d12; padding: 12px 18px; border-radius: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: .25s; z-index: 50; display: flex; gap: 14px; align-items: center; max-width: 92vw; }
 .toast.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+.toast { width: max-content; }
+body:has(.sheet) .toast { bottom: auto; top: 84px; } /* כשחלון פתוח למטה, ההודעה לא מכסה את הכפתורים שלו */
 .toast button { color: var(--accent); font-weight: 800; min-height: 36px; }
 
 .menu { position: absolute; z-index: 30; background: var(--surface2); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; min-width: 170px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
