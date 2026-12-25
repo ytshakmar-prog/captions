@@ -169,6 +169,10 @@ svg { display: block; }
 .cap-row .del svg { width: 20px; height: 20px; }
 .cap-list .join { align-self: center; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 22px; margin: -6px 0; font-size: 14px; font-weight: 600; color: #9cc0ff; }
 .cap-list .join svg { width: 18px; height: 18px; }
+.split-words { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+.split-words span, .split-words button { min-height: 44px; padding: 0 14px; font-size: 16px; font-weight: 600; display: inline-flex; align-items: center; }
+.split-words span { color: var(--muted); padding: 0 4px; }
+.split-words button { background: var(--surface2); border-radius: 12px; border-right: 3px solid var(--accent); }
 .join-two { display: flex; gap: 10px; margin-bottom: 16px; }
 .join-two .btn { flex: 1; min-width: 0; flex-direction: column; gap: 2px; height: auto; padding: 10px 12px; }
 .join-two small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; font-weight: 400; }

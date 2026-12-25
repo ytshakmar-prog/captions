@@ -591,7 +591,20 @@ function joinCaps(i) {
   if (!a || !b) return;
   const m = { ...a, s: Math.min(a.s, b.s), e: Math.max(a.e, b.e), emoji: a.emoji || b.emoji || '', words: [...a.words, ...b.words] };
   if (!m.fmt && b.fmt) m.fmt = b.fmt;
+  else if (a.fmt && b.fmt && a.fmt.id === b.fmt.id) m.fmt = { ...a.fmt, suf: b.fmt.suf || a.fmt.suf, src: b.fmt.src || a.fmt.src };
   caps.splice(i, 2, m);
+}
+// מפצל את הכתובית i, כך שהמילה מספר k פותחת כתובית חדשה
+function splitCap(i, k) {
+  const caps = S.p.captions, c = caps[i];
+  if (!c || k < 1 || k >= c.words.length) return false;
+  const w1 = c.words.slice(0, k), w2 = c.words.slice(k), at = Math.max(w2[0].s, c.s + 0.05);
+  const a = { ...c, e: Math.max(c.s + 0.05, Math.min(w1[k - 1].e, at)), words: w1 };
+  const b = { ...c, id: uid(), s: at, e: Math.max(c.e, at + 0.1), emoji: '', words: w2 };
+  // בציטוט: הגרשיים נפתחים בראשונה ונסגרים בשנייה, וגם המקור מופיע רק בסוף
+  if (c.fmt) { a.fmt = { ...c.fmt, suf: '', src: '' }; b.fmt = { ...c.fmt, pre: '' }; }
+  caps.splice(i, 1, a, b);
+  return true;
 }
 function deleteCap(i) {
   const c = S.p.captions[i];
@@ -611,6 +624,7 @@ function openCapEditor(i) {
     ${S.p.nikud ? `<div class="label" style="margin-top:0">הניקוד (אפשר לתקן)</div><input class="field" id="cn" value="${esc(c.words.map(w => w.n || w.t).join(' '))}" style="font-size:21px;font-weight:600;margin-bottom:14px;line-height:1.6">` : ''}
     <div class="label" style="margin-top:0">אימוג׳י מעל הכתובית</div>
     <div class="emoji-grid" id="eg" style="margin-bottom:16px">${EMOJIS.map(e => `<button class="${e === emoji ? 'on' : ''}" data-e="${e}">${e || '<span style="font-size:14px;color:var(--muted)">בלי</span>'}</button>`).join('')}</div>
+    <div id="splitBox"></div>
     ${S.p.captions.length > 1 ? `<div class="label" style="margin-top:0">חיבור לכתובית אחת</div>
     <div class="join-two">
       ${i > 0 ? `<button class="btn btn-ghost" data-join="${i - 1}"><b>חבר לקודמת</b><small>${esc(capText(S.p.captions[i - 1]))}</small></button>` : ''}
@@ -632,6 +646,20 @@ function openCapEditor(i) {
     });
   };
   $('#ok', sh).onclick = () => save();
+  // פיצול: לוחצים על המילה שתפתח את הכתובית השנייה. הרשימה מתעדכנת תוך כדי הקלדה
+  const drawSplit = () => {
+    const ws = $('#ct', sh).value.trim().split(/\s+/).filter(Boolean);
+    $('#splitBox', sh).innerHTML = ws.length < 2 ? '' : `<div class="label" style="margin-top:0">פיצול לשתיים: לחץ על המילה שתתחיל כתובית חדשה</div>
+      <div class="split-words"><span>${esc(ws[0])}</span>${ws.slice(1).map((w, k) => `<button data-split="${k + 1}">${esc(w)}</button>`).join('')}</div>`;
+  };
+  drawSplit();
+  $('#ct', sh).oninput = drawSplit;
+  $('#splitBox', sh).onclick = (e) => {
+    const b = e.target.closest('[data-split]'); if (!b) return;
+    let ok = false;
+    save(true, () => { ok = splitCap(i, +b.dataset.split); });
+    if (ok) toast('הכתובית פוצלה לשתיים', 'ביטול', undo, 6000);
+  };
   // קודם נשמר מה שהוקלד, ואז מחברים. החלון נפתח שוב על הכתובית המאוחדת, כדי שאפשר יהיה לחבר עוד
   $$('[data-join]', sh).forEach(b => b.onclick = () => {
     const at = +b.dataset.join;
