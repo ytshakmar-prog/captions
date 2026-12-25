@@ -96,8 +96,8 @@ function storeList(key, list) { localStorage.setItem(key, JSON.stringify(list));
 /* ================= הגדרות ================= */
 const Settings = {
   get() {
-    try { return Object.assign({ engine: 'device', model: 'small', lang: 'he', groqKey: '', quality: 1080, aspect: '9:16', proof: true, terms: '', nikudGenre: 'rabbinic' }, JSON.parse(localStorage.getItem('cap-settings') || '{}')); }
-    catch (e) { return { engine: 'device', model: 'small', lang: 'he', groqKey: '', quality: 1080, aspect: '9:16' }; }
+    try { return Object.assign({ engine: 'heb', model: 'small', lang: 'he', groqKey: '', quality: 1080, aspect: '9:16', proof: true, terms: '', nikudGenre: 'rabbinic' }, JSON.parse(localStorage.getItem('cap-settings') || '{}')); }
+    catch (e) { return { engine: 'heb', model: 'small', lang: 'he', groqKey: '', quality: 1080, aspect: '9:16' }; }
   },
   set(p) { localStorage.setItem('cap-settings', JSON.stringify(Object.assign(Settings.get(), p))); },
 };
@@ -965,7 +965,12 @@ async function transcribeGroq(audio, sr, lang, key) {
   return words;
 }
 
-function transcribeDevice(audio, sr, lang, size) {
+// מילים ושמות שהמשתמש ביקש: מההגדרות ומהמילון
+function myTerms() {
+  return [...new Set([...(Settings.get().terms || '').split(/[,\n]/), ...Dict.get().map(r => r.to)].map(x => x.trim()).filter(Boolean))];
+}
+
+function transcribeDevice(audio, sr, lang, size, hebrew) {
   return new Promise((res, rej) => {
     const wk = new Worker('worker.js', { type: 'module' });
     wk.onmessage = (e) => {
@@ -973,11 +978,11 @@ function transcribeDevice(audio, sr, lang, size) {
       if (d.type === 'download') setJob(d.p >= 0.999 ? { label: 'מכין את מנוע התמלול…', p: 1 } : { label: `מוריד את מנוע התמלול (פעם אחת) ${Math.round(d.p * 100)}%`, p: d.p });
       if (d.type === 'progress') setJob({ label: 'מתמלל… ' + Math.round(d.p * 100) + '%', p: d.p });
       if (d.type === 'done') { wk.terminate(); res(d.words); }
-      if (d.type === 'error') { wk.terminate(); rej(new Error('התמלול בטלפון נכשל: ' + d.message)); }
+      if (d.type === 'error') { wk.terminate(); rej(new Error('התמלול נכשל: ' + d.message)); }
     };
     wk.onerror = (e) => { wk.terminate(); rej(new Error('מנוע התמלול לא נטען. בדוק חיבור לאינטרנט.')); };
     const copy = new Float32Array(audio);
-    wk.postMessage({ audio: copy, sr, size, language: lang === 'auto' ? null : WHISPER_LANG[lang] }, [copy.buffer]);
+    wk.postMessage({ audio: copy, sr, size, hebrew, terms: hebrew ? myTerms() : [], language: lang === 'auto' ? null : WHISPER_LANG[lang] }, [copy.buffer]);
   });
 }
 
@@ -1017,7 +1022,8 @@ async function transcribe() {
     const usePC = st.engine === 'pc' && PC.engine && lang === 'he';
     const words = useGroq ? await transcribeGroq(audio, sr, lang, st.groqKey)
       : usePC ? await transcribePC(audio, sr, lang)
-      : await transcribeDevice(audio, sr, lang, st.model);
+      : await transcribeDevice(audio, sr, lang, st.model, lang === 'he');
+    const engineName = useGroq ? 'Groq' : usePC ? 'מנוע המחשב' : lang === 'he' ? 'מנוע עברי מדויק' : 'מנוע כללי';
     const clean = words.filter(w => !/^[\[(].*[\])]$/.test(w.t));
     let caps = groupWords(clean, p.style.wpc || 3);
     let fixed = applyDict(caps);
@@ -1034,7 +1040,7 @@ async function transcribe() {
       p.captions = caps; await DB.put('projects', p);
     }
     S.job = null; renderStatus();
-    toast(clean.length ? `התמלול הסתיים: ${clean.length} מילים` + (fixed ? ` · ${fixed} תיקונים` : '') : 'לא נמצא דיבור בסרטון');
+    toast(clean.length ? `התמלול הסתיים (${engineName}): ${clean.length} מילים` + (fixed ? ` · ${fixed} תיקונים` : '') : 'לא נמצא דיבור בסרטון');
   } catch (e) {
     console.error(e);
     S.job = { pid: p.id, label: e.message || 'התמלול נכשל', p: 0, error: true };
@@ -1180,13 +1186,14 @@ async function showSettings() {
     <main class="scroll settings">
       <div class="box">
         <h4>איפה לתמלל</h4>
-        <p>${PC.engine ? 'המנוע המקצועי שבמחשב מדויק ופרטי, אבל איטי. ' : ''}Groq מהיר מאוד וחינמי, וכולל הגהה חכמה, אבל שולח את הקול לאינטרנט. המנוע הקל טועה הרבה בעברית.</p>
-        <div class="chips" id="eng">${[...(PC.engine ? [['pc', 'במחשב, מנוע מקצועי']] : []), ['device', PC.on ? 'מנוע קל ומהיר' : 'בטלפון עצמו'], ['groq', 'Groq (באינטרנט)']].map(([k, v]) => `<button class="chip ${st.engine === k ? 'on' : ''}" data-k="${k}">${v}</button>`).join('')}</div>
-        <div id="pcBox" style="${st.engine === 'pc' ? '' : 'display:none'}"><p style="margin-top:10px">מנוע שאומן במיוחד על עברית (ivrit.ai). חינמי, פרטי, ועובד בלי אינטרנט. הוא איטי: אפשר להשאיר אותו לעבוד ברקע. לשפות אחרות משתמשים במנוע הקל.</p></div>
-        <div id="devBox" style="${st.engine === 'device' ? '' : 'display:none'}">
-          <div class="label">גודל המנוע בטלפון</div>
+        <p>מומלץ: המנוע העברי. הוא אומן במיוחד על עברית, חינמי, והקול לא יוצא מהמכשיר. אין מנוע בלי טעויות בכלל, אז כדאי לעבור על הטקסט לפני הייצוא.</p>
+        <div class="chips" id="eng">${[['heb', 'עברי מדויק'], ...(PC.engine ? [['pc', 'מנוע המחשב (איטי)']] : []), ['groq', 'Groq (באינטרנט)']].map(([k, v]) => `<button class="chip ${st.engine === k ? 'on' : ''}" data-k="${k}">${v}</button>`).join('')}</div>
+        <div id="pcBox" style="${st.engine === 'pc' ? '' : 'display:none'}"><p style="margin-top:10px">מנוע גדול של ivrit.ai. לפעמים מדויק מעט יותר, אבל לוקח כמה דקות לכל דקה של סרטון. אפשר להשאיר אותו לעבוד ברקע.</p></div>
+        <div id="hebBox" style="${st.engine === 'heb' ? '' : 'display:none'}">
+          <p style="margin-top:10px">בפעם הראשונה הוא יורד למכשיר (כ-85 מ״ב), כדאי ברשת אלחוטית. אחר כך הוא שמור.</p>
+          <div class="label">לסרטונים בשפות אחרות</div>
           <div class="chips" id="mdl">${[['base', 'מהיר (80 מ״ב)'], ['small', 'מדויק (250 מ״ב)']].map(([k, v]) => `<button class="chip ${st.model === k ? 'on' : ''}" data-k="${k}">${v}</button>`).join('')}</div>
-          <p style="margin-top:10px">המנוע יורד פעם אחת ונשמר במכשיר. בתמלול בטלפון עצמו התיקונים נעשים רק לפי המילון שלך. לעברית הכי מדויקת, בחר ב-Groq.</p>
+          <p class="hint" style="margin-top:14px">המנוע: zipformer2-66m-streaming-he מאת thewh1teagle, על בסיס ההקלטות של ivrit.ai (רישיון CC BY 4.0).</p>
         </div>
         <div id="groqBox" style="${st.engine === 'groq' ? '' : 'display:none'}">
           <div class="label">איך מקבלים מפתח חינמי</div>
@@ -1204,7 +1211,7 @@ async function showSettings() {
       </div>
       <div class="box">
         <h4>דיוק בעברית</h4>
-        <p>הגהה חכמה עוברת על הטקסט אחרי התמלול, ומתקנת שגיאות כתיב ובלבול בין אותיות כמו ח/כ, ב/פ, ט/ת, א/ע. עובדת עם המפתח של Groq.</p>
+        <p>הגהה חכמה עוברת על הטקסט אחרי התמלול, ומתקנת שגיאות כתיב ובלבול בין אותיות כמו ח/כ, ב/פ, ט/ת, א/ע. פועלת רק כשמתמללים ב-Groq.</p>
         <div class="row" style="margin-bottom:12px"><b>הגהה חכמה אחרי כל תמלול</b><button class="toggle ${st.proof ? 'on' : ''}" id="proofT" aria-label="הגהה חכמה"></button></div>
         <div class="label">מילים ושמות שחוזרים אצלך (עוזר לתמלול לכתוב אותם נכון)</div>
         <textarea class="field" id="terms" rows="3" style="padding:10px 14px;min-height:80px" placeholder="למשל: בונים רוח, גדוד 603, הקדוש ברוך הוא, פרשת השבוע">${esc(st.terms)}</textarea>
@@ -1220,13 +1227,13 @@ async function showSettings() {
       </div>
       <div class="box">
         <h4>אחסון</h4>
-        <p>כל הסרטונים נשמרים רק בטלפון הזה. ${usage}</p>
+        <p>כל הסרטונים נשמרים רק במכשיר הזה. ${usage}</p>
         <button class="btn btn-ghost" id="wipe" style="color:var(--danger)">${IC.trash} מחק את כל הסרטונים</button>
       </div>
     </main>`;
   $('#back').onclick = showHome;
   const chipGroup = (id, fn) => $(id).onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; $$(id + ' .chip').forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.k); };
-  chipGroup('#eng', k => { Settings.set({ engine: k }); $('#pcBox').style.display = k === 'pc' ? '' : 'none'; $('#devBox').style.display = k === 'device' ? '' : 'none'; $('#groqBox').style.display = k === 'groq' ? '' : 'none'; });
+  chipGroup('#eng', k => { Settings.set({ engine: k }); $('#pcBox').style.display = k === 'pc' ? '' : 'none'; $('#hebBox').style.display = k === 'heb' ? '' : 'none'; $('#groqBox').style.display = k === 'groq' ? '' : 'none'; });
   chipGroup('#mdl', k => Settings.set({ model: k }));
   $('#proofT').onclick = (e) => { const on = !Settings.get().proof; Settings.set({ proof: on }); e.currentTarget.classList.toggle('on', on); };
   $('#terms').onchange = (e) => { Settings.set({ terms: e.target.value }); PC.save({ 'cap-terms': e.target.value }); toast('נשמר'); };
@@ -1710,6 +1717,8 @@ function tplBuilder(t, selBack) {
 (async function init() {
   await DB.open();
   await PC.init();
+  // פעם אחת: עוברים למנוע העברי החדש, שטועה הרבה פחות מהמנוע הישן ומ-Groq
+  { const st = Settings.get(); if (!st.hebSeen) Settings.set({ hebSeen: true, engine: st.engine === 'pc' ? 'pc' : 'heb' }); }
   await loadCustomFonts();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   // במחשב הקבצים מגיעים ישר מהשרת המקומי. עבודה בלי רשת נחוצה רק בטלפון

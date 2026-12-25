@@ -1,8 +1,64 @@
-// תמלול בתוך הטלפון עצמו (Whisper דרך Transformers.js). שום דבר לא יוצא מהמכשיר.
-import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5';
+// תמלול בתוך הטלפון עצמו. שום דבר לא יוצא מהמכשיר.
+import { transcribeHebrew } from './hebrew.js';
 
-env.allowLocalModels = false;
-env.useBrowserCache = true;
+/* ---- עברית: מנוע שאומן במיוחד על עברית ---- */
+const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+const HEB = 'https://huggingface.co/thewh1teagle/zipformer2-66m-streaming-he/resolve/6c07526ebfdfc71d12ed4ce6aaebe32774a2613a/sherpa-onnx/';
+const HEB_FILES = { 'encoder.int8.onnx': 70478964, 'decoder.int8.onnx': 1049105, 'joiner.int8.onnx': 771805, 'tokens.txt': 17086 };
+
+async function hebFiles(onProgress) {
+  const store = await caches.open('heb-model-1').catch(() => null);
+  const total = Object.values(HEB_FILES).reduce((a, b) => a + b, 0), out = {};
+  let done = 0;
+  for (const [name, size] of Object.entries(HEB_FILES)) {
+    const hit = store && await store.match(HEB + name);
+    let buf = hit && await hit.arrayBuffer();
+    for (let tries = 0; !buf || buf.byteLength !== size; tries++) {
+      try {
+        const r = await fetch(HEB + name);
+        if (!r.ok) throw new Error('שגיאה ' + r.status);
+        const data = new Uint8Array(size), rd = r.body.getReader();
+        let n = 0;
+        for (;;) {
+          const { done: end, value } = await rd.read();
+          if (end) break;
+          if (n + value.length > size) throw new Error('קובץ לא תקין');
+          data.set(value, n); n += value.length;
+          onProgress((done + n) / total);
+        }
+        if (n !== size) throw new Error('ההורדה נקטעה');
+        buf = data.buffer;
+        if (store) await store.put(HEB + name, new Response(buf)).catch(() => {});
+      } catch (e) {
+        if (tries >= 2) throw new Error('הורדת המנוע העברי לא הצליחה. בדוק את החיבור לאינטרנט ונסה שוב. (' + e.message + ')');
+        await new Promise(x => setTimeout(x, 1500));
+      }
+    }
+    done += size; out[name] = new Uint8Array(buf);
+  }
+  return out;
+}
+
+async function runHebrew({ audio, terms }) {
+  const f = await hebFiles(p => self.postMessage({ type: 'download', p }));
+  self.postMessage({ type: 'download', p: 1 });
+  const ort = await import(ORT + 'ort.wasm.min.mjs');
+  ort.env.wasm.wasmPaths = ORT;
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+  const load = (n) => ort.InferenceSession.create(f[n + '.int8.onnx'], { executionProviders: ['wasm'] });
+  const m = { encoder: await load('encoder'), decoder: await load('decoder'), joiner: await load('joiner'), tokens: new TextDecoder().decode(f['tokens.txt']) };
+  return transcribeHebrew(ort, m, audio, { terms, onProgress: p => self.postMessage({ type: 'progress', p }) });
+}
+
+/* ---- שאר השפות: Whisper ---- */
+let pipeline = null;
+async function loadWhisper() {
+  if (pipeline) return;
+  const t = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5');
+  t.env.allowLocalModels = false;
+  t.env.useBrowserCache = true;
+  pipeline = t.pipeline;
+}
 
 let asr = null, asrKey = '';
 
@@ -48,8 +104,10 @@ function splitAudio(audio, sr) {
 }
 
 self.onmessage = async (ev) => {
-  const { audio, sr, size, language } = ev.data;
+  const { audio, sr, size, language, hebrew } = ev.data;
   try {
+    if (hebrew) { const words = await runHebrew(ev.data); self.postMessage({ type: 'done', words }); return; }
+    await loadWhisper();
     const model = await getAsr(size, (p, total) => self.postMessage({ type: 'download', p, total }));
     const parts = splitAudio(audio, sr);
     const words = [];
